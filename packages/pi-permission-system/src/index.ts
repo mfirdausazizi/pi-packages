@@ -100,7 +100,10 @@ export default function piPermissionSystemExtension(pi: ExtensionAPI): void {
     logger,
   });
 
-  const prompter = new PermissionPrompter({ logger });
+  const prompter = new PermissionPrompter({
+    logger,
+    globalConfigPath: configStore.globalConfigPath,
+  });
 
   const authorizerSelection = new AuthorizerSelection({
     detection: subagentDetection,
@@ -122,6 +125,12 @@ export default function piPermissionSystemExtension(pi: ExtensionAPI): void {
     // resolved in config order at activation.
     authorizerRegistry,
     getAuthorizerChain: () => configStore.current().authorizerChain ?? [],
+    globalConfigPath: configStore.globalConfigPath,
+    persistGlobalApproval: (approval) => {
+      const result = configStore.allowGlobally(approval);
+      if (result.ok) session.reloadActivePolicy();
+      return result;
+    },
   });
 
   // Resolver composes the manager + session ruleset and owns the

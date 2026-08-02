@@ -16,6 +16,7 @@ import {
 } from "#src/authority/permission-dialog";
 import {
   initialPromptState,
+  optionOrder,
   type PromptEvent,
   type PromptKey,
   type PromptModelConfig,
@@ -85,9 +86,8 @@ const OPTION_LABELS: Record<PromptKey, string> = {
   s: DEFAULT_SESSION_LABEL,
   n: "No",
   r: "No, provide reason",
+  a: "Always allow in all sessions",
 };
-
-const OPTION_ORDER: readonly PromptKey[] = ["y", "s", "n", "r"];
 
 export function presentInlinePermissionPrompt(
   view: PermissionPromptView,
@@ -99,6 +99,13 @@ export function presentInlinePermissionPrompt(
     doublePressToConfirm: view.doublePressToConfirm,
     sessionLabel: options?.sessionLabel ?? DEFAULT_SESSION_LABEL,
     sessionScope: options?.sessionScope,
+    allSessionsLabel: options?.allSessionsLabel,
+    allSessionsConfirmation: options?.allSessionsConfirmation
+      ? {
+          title: options.allSessionsConfirmation.title,
+          message: options.allSessionsConfirmation.message,
+        }
+      : undefined,
   };
   return view.ui.custom<PermissionPromptDecision>(
     (tui, theme, keybindings, done) =>
@@ -174,6 +181,8 @@ class PermissionPromptComponent implements Component {
         return this.renderReason();
       case "scope":
         return this.renderScope();
+      case "persistence":
+        return this.renderPersistence();
     }
   }
 
@@ -226,7 +235,9 @@ class PermissionPromptComponent implements Component {
       return { type: "cancel" };
     }
     if (this.state.step === "decision") {
-      const key = OPTION_ORDER.find((option) => matchesKey(data, option));
+      const key = optionOrder(this.config).find((option) =>
+        matchesKey(data, option),
+      );
       if (key) {
         return { type: "hotkey", key };
       }
@@ -249,8 +260,13 @@ class PermissionPromptComponent implements Component {
 
   private renderDecision(): string[] {
     const lines = [this.theme.fg("accent", this.title), this.message, ""];
-    for (const key of OPTION_ORDER) {
-      const label = key === "s" ? this.config.sessionLabel : OPTION_LABELS[key];
+    for (const key of optionOrder(this.config)) {
+      const label =
+        key === "s"
+          ? this.config.sessionLabel
+          : key === "a"
+            ? (this.config.allSessionsLabel ?? OPTION_LABELS.a)
+            : OPTION_LABELS[key];
       const selected = this.state.highlightedKey === key;
       const marker = selected ? "▶" : " ";
       const row = `${marker} (${key}) ${label}`;
@@ -304,6 +320,20 @@ class PermissionPromptComponent implements Component {
     lines.push("");
     lines.push(this.theme.fg("muted", "↑/↓ move · enter confirm · esc back"));
     return lines;
+  }
+
+  private renderPersistence(): string[] {
+    const confirmation = this.config.allSessionsConfirmation;
+    return [
+      this.theme.fg(
+        "accent",
+        confirmation?.title ?? "Persist global permission",
+      ),
+      confirmation?.message ?? "Global approval details are unavailable.",
+      "",
+      this.theme.fg("warning", "Press enter to persist this permission."),
+      this.theme.fg("muted", "enter confirm · esc back"),
+    ];
   }
 }
 

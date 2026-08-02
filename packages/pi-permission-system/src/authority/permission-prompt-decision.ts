@@ -15,17 +15,18 @@ import {
  * forwards keystrokes to {@link reducePrompt} and renders the returned state.
  */
 
-/** The four decision hotkeys, in display order. */
-export type PromptKey = "y" | "s" | "n" | "r";
+/** The five decision hotkeys, in display order. */
+export type PromptKey = "y" | "s" | "a" | "n" | "r";
 
 /** Which sub-view the dialog is showing. */
-export type PromptStep = "decision" | "reason" | "scope";
+export type PromptStep = "decision" | "reason" | "scope" | "persistence";
 
-const OPTION_ORDER: readonly PromptKey[] = ["y", "s", "n", "r"];
+const BASE_OPTION_ORDER: readonly PromptKey[] = ["y", "s", "n", "r"];
 
 const OPTION_VERBS: Record<PromptKey, string> = {
   y: "approve",
   s: "approve for this session",
+  a: "approve for all sessions",
   n: "deny",
   r: "deny with a reason",
 };
@@ -42,6 +43,12 @@ export interface PromptModelConfig {
    * default) or the whole serving session.
    */
   sessionScope?: NonNullable<RequestPermissionOptions["sessionScope"]>;
+  /** Label and explicit confirmation copy for the global-persistence option. */
+  allSessionsLabel?: string;
+  allSessionsConfirmation?: {
+    title: string;
+    message: string;
+  };
 }
 
 /** The re-render view state the component draws from. */
@@ -102,6 +109,8 @@ export function reducePrompt(
       return reduceReasonStep(state, event);
     case "scope":
       return reduceScopeStep(state, event);
+    case "persistence":
+      return reducePersistenceStep(state, event);
   }
 }
 
@@ -114,7 +123,7 @@ function reduceDecisionStep(
     case "nav":
       return render({
         ...state,
-        highlightedKey: shiftKey(state.highlightedKey, event.direction),
+        highlightedKey: shiftKey(config, state.highlightedKey, event.direction),
         armedKey: undefined,
         hint: "",
       });
@@ -156,6 +165,17 @@ function commit(
         kind: "decision",
         decision: { approved: true, state: "approved" },
       };
+    case "a":
+      if (!config.allSessionsLabel || !config.allSessionsConfirmation) {
+        return render(state);
+      }
+      return render({
+        ...state,
+        step: "persistence",
+        highlightedKey: "a",
+        armedKey: undefined,
+        hint: "",
+      });
     case "n":
       return { kind: "decision", decision: createDeniedPermissionDecision() };
     case "r":
@@ -246,11 +266,44 @@ function reduceScopeStep(
   }
 }
 
-function shiftKey(current: PromptKey, direction: "up" | "down"): PromptKey {
-  const index = OPTION_ORDER.indexOf(current);
+function reducePersistenceStep(
+  state: PromptViewState,
+  event: PromptEvent,
+): PromptOutcome {
+  if (event.type === "confirm") {
+    return {
+      kind: "decision",
+      decision: { approved: true, state: "approved_for_all_sessions" },
+    };
+  }
+  if (event.type === "cancel") {
+    return render({
+      ...state,
+      step: "decision",
+      highlightedKey: "a",
+      armedKey: undefined,
+      hint: "",
+    });
+  }
+  return render(state);
+}
+
+function shiftKey(
+  config: PromptModelConfig,
+  current: PromptKey,
+  direction: "up" | "down",
+): PromptKey {
+  const order = optionOrder(config);
+  const index = order.indexOf(current);
   const delta = direction === "down" ? 1 : -1;
-  const next = (index + delta + OPTION_ORDER.length) % OPTION_ORDER.length;
-  return OPTION_ORDER[next] ?? current;
+  const next = (index + delta + order.length) % order.length;
+  return order[next] ?? current;
+}
+
+export function optionOrder(config: PromptModelConfig): readonly PromptKey[] {
+  return config.allSessionsLabel && config.allSessionsConfirmation
+    ? ["y", "s", "a", "n", "r"]
+    : BASE_OPTION_ORDER;
 }
 
 function render(state: PromptViewState): PromptOutcome {

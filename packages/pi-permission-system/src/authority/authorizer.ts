@@ -73,6 +73,12 @@ export interface AuthorizerSelectionDeps {
   /** In-process subagent session registry for forwarding target resolution. */
   registry?: SubagentSessionRegistry;
   logger: DebugReviewLogger;
+  /** Global config location and trusted writer used only by the root UI authorizer. */
+  globalConfigPath?: string;
+  persistGlobalApproval?: (approval: {
+    surface: string;
+    patterns: readonly string[];
+  }) => { ok: true; path: string } | { ok: false; path: string; error: string };
 }
 
 /**
@@ -94,6 +100,14 @@ export function selectAuthorizer(
       events: deps.events,
       getPromptPreferences: deps.getPromptPreferences,
       requestPermissionDecision: deps.requestPermissionDecision,
+      globalConfigPath: deps.globalConfigPath ?? "unavailable",
+      persistGlobalApproval:
+        deps.persistGlobalApproval ??
+        (() => ({
+          ok: false,
+          path: deps.globalConfigPath ?? "unavailable",
+          error: "Global approval persistence is unavailable.",
+        })),
     });
   }
   if (deps.detection.isSubagent(ctx)) {

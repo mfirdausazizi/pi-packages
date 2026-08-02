@@ -106,6 +106,7 @@ test("permission-system command completions expose top-level config actions", ()
         registerCommand(_name: string, nextDefinition: typeof definition) {
           definition = nextDefinition;
         },
+        registerShortcut() {},
       } as never,
       controller,
     );
@@ -182,6 +183,7 @@ test("permission-system command handlers manage config summary, persistence, and
           registeredName = name;
           definition = nextDefinition;
         },
+        registerShortcut() {},
       } as never,
       controller,
     );
@@ -274,6 +276,7 @@ test("show output includes rule origins when getComposedRules is provided", asyn
       registerCommand(_name: string, nextDef: typeof definition) {
         definition = nextDef;
       },
+      registerShortcut() {},
     } as never,
     controller,
   );
@@ -306,6 +309,7 @@ test("show output omits rule summary when getComposedRules is not provided", asy
       registerCommand(_name: string, nextDef: typeof definition) {
         definition = nextDef;
       },
+      registerShortcut() {},
     } as never,
     controller,
   );
@@ -318,4 +322,73 @@ test("show output omits rule summary when getComposedRules is not provided", asy
   expect(msg).toContain("yoloMode=on");
   // No rule annotation lines.
   expect(msg).not.toContain("(global)");
+});
+
+test("Ctrl+L toggles permission mode between Ask and YOLO", async () => {
+  let config = { ...DEFAULT_EXTENSION_CONFIG, yoloMode: false };
+  const notifications: string[] = [];
+  let shortcut: { handler: (ctx: unknown) => Promise<void> } | undefined;
+  const controller = {
+    config: {
+      current: () => config,
+      save: (next: PermissionSystemExtensionConfig) => {
+        config = next;
+      },
+    } as CommandConfigStore,
+    configPath: "/fake/config.json",
+    getActiveAgentConfigRules: () => [] as Ruleset,
+  };
+
+  registerPermissionSystemCommand(
+    {
+      registerCommand() {},
+      registerShortcut(key: string, definition: typeof shortcut) {
+        expect(key).toBe("ctrl+l");
+        shortcut = definition;
+      },
+    } as never,
+    controller,
+  );
+
+  const ctx = {
+    ui: { notify: (message: string) => notifications.push(message) },
+  };
+  await shortcut!.handler(ctx);
+  expect(config.yoloMode).toBe(true);
+  await shortcut!.handler(ctx);
+  expect(config.yoloMode).toBe(false);
+  expect(notifications).toEqual([
+    "Permission mode: YOLO",
+    "Permission mode: Ask",
+  ]);
+});
+
+test("Ctrl+L does not report success when config persistence fails", async () => {
+  const config = { ...DEFAULT_EXTENSION_CONFIG, yoloMode: false };
+  const notifications: string[] = [];
+  let shortcut: { handler: (ctx: unknown) => unknown } | undefined;
+
+  registerPermissionSystemCommand(
+    {
+      registerCommand() {},
+      registerShortcut(_key: string, definition: typeof shortcut) {
+        shortcut = definition;
+      },
+    } as never,
+    {
+      config: {
+        current: () => config,
+        save() {},
+      },
+      configPath: "/fake/config.json",
+      getActiveAgentConfigRules: () => [] as Ruleset,
+    },
+  );
+
+  await shortcut!.handler({
+    ui: { notify: (message: string) => notifications.push(message) },
+  });
+
+  expect(config.yoloMode).toBe(false);
+  expect(notifications).toEqual([]);
 });

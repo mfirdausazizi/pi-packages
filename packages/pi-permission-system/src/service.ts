@@ -36,10 +36,15 @@ export interface AuthorizerLog {
   review(event: string, details?: Record<string, unknown>): void;
   debug(event: string, details?: Record<string, unknown>): void;
 }
+export type {
+  PermissionDecisionState,
+  PermissionPromptDecision,
+} from "./authority/permission-dialog";
 export type { PromptPermissionDetails } from "./authority/permission-prompter";
 export type {
   ForwardedPromptContext,
   PermissionDecisionEvent,
+  PermissionDecisionResolution,
   PermissionsReadyEvent,
   PermissionUiPromptEvent,
   PermissionUiPromptSource,

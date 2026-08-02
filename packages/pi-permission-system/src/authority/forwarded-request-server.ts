@@ -117,6 +117,13 @@ function buildForwardedAskDetails(
       requesterAgentName: request.requesterAgentName || null,
       requesterSessionId: request.requesterSessionId || null,
     },
+    ...(request.message.includes("[pi-permission-system]\nWhat:")
+      ? {
+          explanationSource: request.message.includes("\nHint: ")
+            ? ("deterministic+ai" as const)
+            : ("deterministic" as const),
+        }
+      : {}),
     // Carries the child's suggestion so LocalUserAuthorizer can offer the
     // whole-session grant scope; absent for a legacy/version-skew request.
     ...(request.sessionApproval
@@ -283,16 +290,19 @@ export class ForwardedRequestServer implements InboxProcessor {
    *
    * A whole-session grant (`approved_for_serving_session`) records the child's
    * suggested pattern into this serving node's `SessionRules` — the single
-   * source of truth for the scope — and is then translated to a plain
-   * `approved` so the child records nothing (its next identical action
-   * re-forwards and resolves as recorded authority). Every other decision
-   * passes through unchanged (`approved_for_session` → the child records).
+   * source of truth for the scope. Serving-session and all-sessions decisions
+   * are translated to plain `approved` before crossing the on-disk wire so
+   * older children never have to parse a new parent-only approval state.
+   * `approved_for_session` passes through so the child records its own rule.
    */
   private applyGrantScope(
     request: ForwardedPermissionRequest,
     decision: PermissionPromptDecision,
     logDetails: Record<string, unknown>,
   ): PermissionPromptDecision {
+    if (decision.state === "approved_for_all_sessions") {
+      return { approved: true, state: "approved" };
+    }
     if (decision.state !== "approved_for_serving_session") {
       return decision;
     }

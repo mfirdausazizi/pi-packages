@@ -33,6 +33,12 @@ function makePromptUi() {
 function makeDeps(
   overrides: {
     requestPermissionDecision?: typeof requestPermissionDecision;
+    persistGlobalApproval?: (approval: {
+      surface: string;
+      patterns: readonly string[];
+    }) =>
+      | { ok: true; path: string }
+      | { ok: false; path: string; error: string };
   } = {},
 ) {
   const events = {
@@ -45,6 +51,12 @@ function makeDeps(
     vi
       .fn<typeof requestPermissionDecision>()
       .mockResolvedValue({ approved: true, state: "approved" });
+  const persistGlobalApproval =
+    overrides.persistGlobalApproval ??
+    vi.fn(() => ({
+      ok: true as const,
+      path: "/agent/extensions/pi-permission-system/config.json",
+    }));
   return {
     deps: {
       ui,
@@ -52,10 +64,13 @@ function makeDeps(
       events,
       getPromptPreferences: () => ({ doublePressToConfirm: true }),
       requestPermissionDecision: decisionFn,
+      globalConfigPath: "/agent/extensions/pi-permission-system/config.json",
+      persistGlobalApproval,
     },
     events,
     ui,
     decisionFn,
+    persistGlobalApproval,
   };
 }
 
@@ -239,13 +254,14 @@ describe("LocalUserAuthorizer", () => {
         expect.anything(),
         "Permission Required (Subagent)",
         expect.any(String),
-        {
+        expect.objectContaining({
           sessionScope: {
             subagentLabel: "This subagent ('Explore') only",
             servingSessionLabel:
               'The whole session — allow bash "git *" for parent and all subagents',
           },
-        },
+          allSessionsLabel: 'Always allow in all sessions — bash "git *"',
+        }),
       );
     });
 
@@ -268,6 +284,110 @@ describe("LocalUserAuthorizer", () => {
         expect.any(String),
         undefined,
       );
+    });
+  });
+
+  describe("all-sessions approval", () => {
+    it("shows the exact pattern and persists only after the UI decision", async () => {
+      const { deps, decisionFn, persistGlobalApproval } = makeDeps({
+        requestPermissionDecision: vi
+          .fn<typeof requestPermissionDecision>()
+          .mockResolvedValue({
+            approved: true,
+            state: "approved_for_all_sessions",
+          }),
+      });
+      const authorizer = new LocalUserAuthorizer(deps);
+      const details = makeDetails({
+        forwarding: {
+          requesterAgentName: "Explore",
+          requesterSessionId: "child-session",
+        },
+        sessionApproval: {
+          surface: "bash",
+          patterns: ["git *"],
+        },
+      });
+
+      const result = await authorizer.authorize(details);
+
+      expect(decisionFn).toHaveBeenCalledWith(
+        expect.anything(),
+        "Permission Required (Subagent)",
+        expect.any(String),
+        expect.objectContaining({
+          allSessionsLabel: 'Always allow in all sessions — bash "git *"',
+          allSessionsConfirmation: expect.objectContaining({
+            message: expect.stringContaining(
+              "/agent/extensions/pi-permission-system/config.json",
+            ),
+          }),
+        }),
+      );
+      expect(persistGlobalApproval).toHaveBeenCalledWith({
+        surface: "bash",
+        patterns: ["git *"],
+      });
+      expect(result).toEqual({
+        approved: true,
+        state: "approved_for_all_sessions",
+      });
+    });
+
+    it("fails closed when the global rule cannot be persisted", async () => {
+      const { deps } = makeDeps({
+        requestPermissionDecision: vi
+          .fn<typeof requestPermissionDecision>()
+          .mockResolvedValue({
+            approved: true,
+            state: "approved_for_all_sessions",
+          }),
+        persistGlobalApproval: vi.fn(() => ({
+          ok: false as const,
+          path: "/agent/extensions/pi-permission-system/config.json",
+          error: "disk full",
+        })),
+      });
+      const authorizer = new LocalUserAuthorizer(deps);
+
+      const result = await authorizer.authorize(
+        makeDetails({
+          sessionApproval: { surface: "bash", patterns: ["git *"] },
+        }),
+      );
+
+      expect(result).toEqual({
+        approved: false,
+        state: "denied_with_reason",
+        denialReason: expect.stringContaining("disk full"),
+      });
+    });
+
+    it("fails closed when the global writer throws", async () => {
+      const { deps } = makeDeps({
+        requestPermissionDecision: vi
+          .fn<typeof requestPermissionDecision>()
+          .mockResolvedValue({
+            approved: true,
+            state: "approved_for_all_sessions",
+          }),
+        persistGlobalApproval: vi.fn(() => {
+          throw new Error("policy reload failed");
+        }),
+      });
+      const authorizer = new LocalUserAuthorizer(deps);
+
+      const result = await authorizer.authorize(
+        makeDetails({
+          sessionApproval: { surface: "bash", patterns: ["git *"] },
+        }),
+      );
+
+      expect(result).toEqual({
+        approved: false,
+        state: "denied_with_reason",
+        denialReason: expect.stringContaining("policy reload failed"),
+      });
     });
   });
 

@@ -30,6 +30,10 @@ describe("isPermissionDecisionState", () => {
     );
   });
 
+  it("accepts approved_for_all_sessions", () => {
+    expect(isPermissionDecisionState("approved_for_all_sessions")).toBe(true);
+  });
+
   it("rejects unknown strings", () => {
     expect(isPermissionDecisionState("unknown")).toBe(false);
   });
@@ -65,6 +69,59 @@ describe("requestPermissionDecisionFromUi", () => {
       "Message",
     );
     expect(result).toEqual({ approved: true, state: "approved_for_session" });
+  });
+
+  it("returns approved_for_all_sessions only after persistence confirmation", async () => {
+    const allSessionsLabel = 'Always allow in all sessions — bash "git *"';
+    const ui: PermissionDecisionUi = {
+      select: vi
+        .fn()
+        .mockResolvedValueOnce(allSessionsLabel)
+        .mockResolvedValueOnce("Confirm global approval"),
+      input: vi.fn(),
+    };
+    const result = await requestPermissionDecisionFromUi(
+      ui,
+      "Title",
+      "Message",
+      {
+        allSessionsLabel,
+        allSessionsConfirmation: {
+          title: "Persist global permission",
+          message: "Surface: bash\nPatterns: git *\nConfig: /agent/config.json",
+          confirmLabel: "Confirm global approval",
+        },
+      },
+    );
+    expect(result).toEqual({
+      approved: true,
+      state: "approved_for_all_sessions",
+    });
+  });
+
+  it("denies when all-sessions persistence confirmation is cancelled", async () => {
+    const allSessionsLabel = 'Always allow in all sessions — bash "git *"';
+    const ui: PermissionDecisionUi = {
+      select: vi
+        .fn()
+        .mockResolvedValueOnce(allSessionsLabel)
+        .mockResolvedValueOnce(undefined),
+      input: vi.fn(),
+    };
+    const result = await requestPermissionDecisionFromUi(
+      ui,
+      "Title",
+      "Message",
+      {
+        allSessionsLabel,
+        allSessionsConfirmation: {
+          title: "Persist global permission",
+          message: "Surface: bash",
+          confirmLabel: "Confirm global approval",
+        },
+      },
+    );
+    expect(result).toEqual({ approved: false, state: "denied" });
   });
 
   it("returns denied when user selects No", async () => {
@@ -123,17 +180,32 @@ describe("requestPermissionDecisionFromUi", () => {
     expect(result).toEqual({ approved: false, state: "denied" });
   });
 
-  it("passes four options to ui.select", async () => {
+  it("passes the all-sessions option only when configured", async () => {
     const selectFn = vi.fn().mockResolvedValue("Yes");
     const ui: PermissionDecisionUi = {
       select: selectFn,
       input: vi.fn(),
     };
     await requestPermissionDecisionFromUi(ui, "Title", "Message");
-    const options = selectFn.mock.calls[0][1] as string[];
-    expect(options).toEqual([
+    expect(selectFn.mock.calls[0][1]).toEqual([
       "Yes",
       "Yes, for this session",
+      "No",
+      "No, provide reason",
+    ]);
+
+    await requestPermissionDecisionFromUi(ui, "Title", "Message", {
+      allSessionsLabel: 'Always allow in all sessions — bash "git *"',
+      allSessionsConfirmation: {
+        title: "Persist global permission",
+        message: "Surface: bash",
+        confirmLabel: "Confirm global approval",
+      },
+    });
+    expect(selectFn.mock.calls[1][1]).toEqual([
+      "Yes",
+      "Yes, for this session",
+      'Always allow in all sessions — bash "git *"',
       "No",
       "No, provide reason",
     ]);

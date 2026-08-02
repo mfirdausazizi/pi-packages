@@ -72,6 +72,12 @@ describe("deriveResolution", () => {
     );
   });
 
+  it("returns user_approved_for_all_sessions for a durable approval", () => {
+    expect(deriveResolution("ask", "allow", false, false, false, true)).toBe(
+      "user_approved_for_all_sessions",
+    );
+  });
+
   it("returns auto_approved when autoApproved flag is set", () => {
     expect(deriveResolution("ask", "allow", false, true, true)).toBe(
       "auto_approved",

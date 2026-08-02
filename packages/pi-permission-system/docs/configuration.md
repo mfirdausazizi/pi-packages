@@ -101,7 +101,7 @@ This clamp is deny-preserving and, like `yoloMode`, applied at composition; when
 | Key                         | Default | Description                                                                                                                                                                                        |
 | --------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `debugLog`                  | `false` | Enables verbose diagnostic logging to `logs/pi-permission-system-debug.jsonl`                                                                                                                      |
-| `permissionReviewLog`       | `true`  | Enables the permission request/denial review log at `logs/pi-permission-system-permission-review.jsonl`. Records bash command strings verbatim — see [Log file sensitivity](#log-file-sensitivity) |
+| `permissionReviewLog`       | `true`  | Enables the permission request/denial review log at `logs/pi-permission-system-permission-review.jsonl`. Secret-shaped values are redacted before write — see [Log file sensitivity](#log-file-sensitivity) |
 | `yoloMode`                  | `false` | Auto-approves `ask` results instead of prompting when yolo mode is enabled                                                                                                                         |
 | `doublePressToConfirm`      | `true`  | Requires a confirming second press of a decision hotkey in the inline TUI dialog (see below). TUI sessions only; set to `false` for single-press.                                                  |
 | `toolInputPreviewMaxLength` | `200`   | Max characters of inline JSON shown in permission prompts for tool inputs. Omit to use the default. Set to a large value to disable truncation.                                                    |
@@ -112,6 +112,8 @@ This clamp is deny-preserving and, like `yoloMode`, applied at composition; when
 Both logs write to `~/.pi/agent/extensions/pi-permission-system/logs/`.
 No debug output is printed to the terminal.
 
+In interactive sessions, `Ctrl+L` toggles `yoloMode` between Ask and YOLO and persists the runtime knob to the global config. Explicit `deny` rules remain denies in either mode.
+
 ### Inline permission dialog (TUI)
 
 In an interactive **TUI** session, an `ask` decision opens an inline keybind dialog with one-key shortcuts:
@@ -120,18 +122,20 @@ In an interactive **TUI** session, an `ask` decision opens an inline keybind dia
 | --- | ----------------------------------------------------------------- |
 | `y` | Approve once                                                      |
 | `s` | Approve for this session                                          |
+| `a` | Always allow the displayed pattern in all sessions                |
 | `n` | Deny                                                              |
 | `r` | Deny with a reason (opens an inline editor; a reason is required) |
 
 Arrow keys / `j`/`k` move the highlight, `enter` confirms the highlighted option, and `esc` denies.
 With `doublePressToConfirm` enabled (the default), a letter hotkey **arms** its action and shows a `Press y again to approve.` hint; press the same key again to commit.
-Set `doublePressToConfirm` to `false` to commit on the first press.
+The `a` choice then opens a separate persistence confirmation showing the permission surface, exact pattern(s), global config path, and requesting subagent when forwarded.
+Set `doublePressToConfirm` to `false` to commit the first decision-key press; the separate all-sessions persistence confirmation still applies.
 
 Pi's tool-expansion binding (`app.tools.expand`, `Ctrl+O` by default) stays live while the dialog is open, so you can expand a truncated tool preview before deciding.
 It only toggles the display — it never resolves, commits, or arms the pending decision.
 While you are typing a denial reason it is not intercepted, so a rebound printable key still reaches the reason editor.
 
-Non-TUI contexts (RPC / frontend-driven sessions) keep the single-select prompt and are unaffected by `doublePressToConfirm`.
+Non-TUI contexts (RPC / frontend-driven sessions) use the same five decisions in a single-select prompt and still require the separate all-sessions persistence confirmation; `doublePressToConfirm` affects only the TUI hotkeys.
 
 ### `piInfrastructureReadPaths` patterns
 
@@ -916,8 +920,8 @@ Additional behaviors:
 
 ## Log file sensitivity
 
-The review log is enabled by default and records what the agent actually did, which means it records payload as well as decisions: the complete bash command string for every bash decision, and a bounded JSON preview of the tool input for other tools.
-The debug log carries the same payload when `debugLog` is on.
+The review log is enabled by default and records structured request and decision context.
+The debug log carries comparable payload when `debugLog` is on.
 
 Two protections apply.
 
@@ -925,23 +929,17 @@ Both logs are created **owner-only** (`0600`, in a `0700` directory), and a log 
 The permission-forwarding request and response files are written the same way.
 This closes the shared-host case: another user on the same machine cannot read them.
 
-Values bound to a **sensitive key name** — `authorization`, `token`, `secret`, `password`, `credential`, `cookie`, `api_key`, `private_key`, matched case-insensitively — are masked as `[redacted]` before anything is written.
-So a tool called with `{"authorization": "Bearer …"}` records `{"authorization": "[redacted]"}`.
-
-The boundary is worth stating exactly, because it is easy to over-read:
-
-> A value bound to a sensitive key name is masked; a secret embedded in a bash command string is not.
-
-A command string has no keys, so `deploy --token abc123` is logged verbatim.
-The extension deliberately does not try to guess which parts of a command look secret-shaped — see [ADR 0010] for the measured reasoning.
+At the central durable-log serializer, values bound to sensitive key names and strings containing narrow credential grammar are replaced with `[redacted]`.
+The detector covers authorization headers, bearer credentials, password/token/secret/API/access-key assignments and flags, private-key blocks, and URLs containing credentials.
+If a prompt message or command contains one of those forms, the full field is redacted rather than partially copied.
 
 Practical guidance:
 
 - Treat both log files as sensitive when sharing them: scrub before pasting into an issue or a chat.
-- Set `"permissionReviewLog": false` (and leave `debugLog` off) for a session that will handle credentials on the command line.
+- Prefer environment or credential-store references over secrets embedded in commands.
 - Owner-only modes do not protect against anything running as you, including a backup or cloud-sync agent that copies your home directory.
 
-[ADR 0010]: https://github.com/gotgenes/pi-packages/blob/main/packages/pi-permission-system/docs/decisions/0010-permission-log-secret-exposure.md
+See [ADR 0010](decisions/0010-permission-log-secret-exposure.md) for the central redaction boundary and rejected broader heuristics.
 
 ---
 

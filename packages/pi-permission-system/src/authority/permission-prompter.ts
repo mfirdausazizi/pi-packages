@@ -59,6 +59,8 @@ export interface PromptPermissionDetails {
    * no intent leaves this absent.
    */
   accessIntent?: ForwardedAccessFacts;
+  /** Whether the displayed explanation used deterministic facts only or also an AI hint. */
+  explanationSource?: "deterministic" | "deterministic+ai";
 }
 
 /**
@@ -80,6 +82,8 @@ export interface PermissionPrompterApi {
 export interface PermissionPrompterDeps {
   /** Write structured entries to the permission review log. */
   logger: ReviewLogger;
+  /** Durable approval target recorded for all-sessions decisions. */
+  globalConfigPath?: string;
 }
 
 /**
@@ -148,6 +152,15 @@ export class PermissionPrompter implements PermissionPrompterApi {
       toolInputPreview: details.toolInputPreview ?? null,
       resolution: details.resolution ?? null,
       denialReason: details.denialReason ?? null,
+      explanationSource: details.explanationSource ?? null,
+      globalApprovalSurface: details.sessionApproval?.surface ?? null,
+      globalApprovalPatterns: details.sessionApproval?.patterns ?? null,
+      persistenceTarget:
+        details.resolution === "approved_for_all_sessions"
+          ? (this.deps.globalConfigPath ?? null)
+          : null,
+      requesterAgentName: details.forwarding?.requesterAgentName ?? null,
+      requesterSessionId: details.forwarding?.requesterSessionId ?? null,
     });
   }
 }

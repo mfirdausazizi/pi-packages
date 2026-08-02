@@ -65,6 +65,7 @@ import {
 } from "#src/config-store";
 import { DEFAULT_EXTENSION_CONFIG } from "#src/extension-config";
 import type { ResolvedPolicyPaths } from "#src/policy-loader";
+import { SessionApproval } from "#src/session-approval";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -423,6 +424,108 @@ describe("ConfigStore", () => {
         expect.stringContaining('"piInfrastructureReadPaths"'),
         "utf-8",
       );
+    });
+  });
+
+  describe("allowGlobally()", () => {
+    it("atomically appends exact patterns while preserving unrelated config", () => {
+      const { store } = makeStore();
+      mockLoadUnifiedConfig.mockReturnValue({
+        config: {
+          debugLog: true,
+          shellTools: { exec_command: { commandArgument: "cmd" } },
+          permission: {
+            bash: { "*": "ask", "rm *": "deny" },
+            read: "allow",
+          },
+        },
+      });
+
+      const result = store.allowGlobally(
+        SessionApproval.multiple("bash", ["git status*", "git diff*"]),
+      );
+
+      expect(result).toEqual({
+        ok: true,
+        path: "/test/agent/extensions/pi-permission-system/config.json",
+      });
+      const written = JSON.parse(
+        String(mockWriteFileSync.mock.calls[0]?.[1]),
+      ) as Record<string, unknown>;
+      expect(written).toMatchObject({
+        debugLog: true,
+        shellTools: { exec_command: { commandArgument: "cmd" } },
+        permission: {
+          bash: {
+            "*": "ask",
+            "rm *": "deny",
+            "git status*": "allow",
+            "git diff*": "allow",
+          },
+          read: "allow",
+        },
+      });
+      expect(mockRenameSync).toHaveBeenCalledTimes(1);
+      expect(mockWriteFileSync).toHaveBeenCalledWith(
+        expect.stringContaining(".tmp"),
+        expect.any(String),
+        { encoding: "utf-8", mode: 0o600 },
+      );
+    });
+
+    it("expands a surface-level state without losing its catch-all", () => {
+      const { store } = makeStore();
+      mockLoadUnifiedConfig.mockReturnValue({
+        config: { permission: { bash: "ask" } },
+      });
+
+      store.allowGlobally(SessionApproval.single("bash", "npm run build*"));
+
+      const written = JSON.parse(
+        String(mockWriteFileSync.mock.calls[0]?.[1]),
+      ) as { permission: Record<string, unknown> };
+      expect(written.permission.bash).toEqual({
+        "*": "ask",
+        "npm run build*": "allow",
+      });
+    });
+
+    it("refuses to overwrite an invalid existing global config", () => {
+      const { store } = makeStore();
+      mockLoadUnifiedConfig.mockReturnValue({
+        config: {},
+        issues: ["invalid permission config"],
+      });
+
+      const result = store.allowGlobally(
+        SessionApproval.single("bash", "npm run build*"),
+      );
+
+      expect(result).toEqual({
+        ok: false,
+        error: expect.stringContaining("invalid permission config"),
+        path: "/test/agent/extensions/pi-permission-system/config.json",
+      });
+      expect(mockWriteFileSync).not.toHaveBeenCalled();
+    });
+
+    it("fails closed and cleans the temporary file when persistence fails", () => {
+      const { store } = makeStore();
+      mockRenameSync.mockImplementation(() => {
+        throw new Error("read-only filesystem");
+      });
+      mockExistsSync.mockReturnValue(true);
+
+      const result = store.allowGlobally(
+        SessionApproval.single("bash", "npm run build*"),
+      );
+
+      expect(result).toEqual({
+        ok: false,
+        error: expect.stringContaining("read-only filesystem"),
+        path: "/test/agent/extensions/pi-permission-system/config.json",
+      });
+      expect(mockUnlinkSync).toHaveBeenCalled();
     });
   });
 

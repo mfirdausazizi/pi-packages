@@ -1,27 +1,35 @@
 import { createJsonSafeReplacer } from "./json-safe-stringify";
 
 /**
- * Key-name redaction for the permission logs.
+ * Central redaction policy for durable permission logs.
  *
- * The technique is deliberately structural rather than predictive: a value is
- * masked because of the *name* it is bound to, never because of what it looks
- * like. Value-shape secret detection (provider prefixes, entropy heuristics)
- * was measured against a real 6.7 MB review log and declined — see
- * `docs/decisions/0010-permission-log-secret-exposure.md`.
- *
- * The boundary that follows from this, stated once: a value bound to a
- * sensitive key name is masked; a secret embedded in a bash command string is
- * not, because a command string has no keys.
+ * Sensitive-key masking remains the first line of defense. String values are
+ * also masked when they contain a narrow, grammar-anchored credential shape so
+ * bash commands and flattened tool previews cannot persist obvious secrets.
  */
 
 export const REDACTED_PLACEHOLDER = "[redacted]";
 
 const SENSITIVE_KEY_PATTERN =
-  /authorization|api[-_]?key|secret|token|password|passwd|credential|cookie|private[-_]?key/i;
+  /authorization|api[-_]?key|access[-_]?key|secret|token|password|passwd|credential|cookie|private[-_]?key/i;
+
+const SENSITIVE_VALUE_PATTERNS = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/i,
+  /\b(?:authorization|proxy-authorization)\s*:\s*(?:bearer|basic)\s+\S+/i,
+  /\b(?:password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key)\s*[=:]\s*[^\s]+/i,
+  /(?:^|\s)(?:--password|--token|--secret|--api-key)(?:=|\s+)\S+/i,
+  /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/]+:[^\s@]+@/i,
+  /\b(?:AWS_SECRET_ACCESS_KEY|GITHUB_TOKEN|GH_TOKEN|OPENAI_API_KEY|ANTHROPIC_API_KEY)=\S+/i,
+] as const;
 
 /** True when a log key names a credential-bearing value. */
 export function isSensitiveLogKey(key: string): boolean {
   return SENSITIVE_KEY_PATTERN.test(key);
+}
+
+/** True when an opaque string contains a narrow secret-bearing grammar. */
+export function containsSensitiveLogValue(value: string): boolean {
+  return SENSITIVE_VALUE_PATTERNS.some((pattern) => pattern.test(value));
 }
 
 /**
@@ -36,7 +44,10 @@ export function redactedJsonStringify(value: unknown): string | undefined {
   return JSON.stringify(
     value,
     createJsonSafeReplacer((key, currentValue) =>
-      currentValue != null && isSensitiveLogKey(key)
+      currentValue != null &&
+      (isSensitiveLogKey(key) ||
+        (typeof currentValue === "string" &&
+          containsSensitiveLogValue(currentValue)))
         ? REDACTED_PLACEHOLDER
         : currentValue,
     ),

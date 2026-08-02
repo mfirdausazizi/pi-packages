@@ -765,8 +765,9 @@ src/
 ├── service-lifecycle.ts      `ServiceLifecycle` interface + `PermissionServiceLifecycle` class — owns the process-global service publish (child-gated), ready emit, and session teardown ordering
 ├── service.ts                PermissionsService interface, Symbol.for() accessor (cross-extension API); public surface published as a self-contained dist/public.d.ts bundle
 ├── permission-events.ts      Event channel constants, payload types, emit helpers
+├── permission-explanation.ts Deterministic tagged What/Why/Scope facts plus optional fail-open `pi-security-hints` text for ask prompts
 ├── permission-ui-prompt.ts   Centralized construction for `permissions:ui_prompt` event payloads - `buildUiPrompt` is the single builder for direct and forwarded asks, keeping the emitted contract shape in one place
-├── config-store.ts           `ConfigStore` class — owns `config` + `lastConfigWarning`; `ConfigReader`, `SessionConfigStore`, `CommandConfigStore` narrow interfaces
+├── config-store.ts           `ConfigStore` class — owns runtime config, atomic exact-pattern global approval persistence, and `lastConfigWarning`; `ConfigReader`, `SessionConfigStore`, `CommandConfigStore` narrow interfaces
 ├── config-loader.ts          File I/O, format detection, strict zod validation (fail-closed) for config files
 ├── config-schema.ts          Zod schemas - single source of truth for the config shape; derives the JSON Schema (buildPermissionsJsonSchema) and the config types
 ├── config-paths.ts           Path derivation
@@ -821,7 +822,7 @@ src/
 ├── session-logger.ts          `SessionLogger` interface + `PermissionSessionLogger` class; owns JSONL-writer composition, IO-failure warning dedup, and notify sink
 ├── logging.ts                 JSONL review/debug log writer; serializes through `redactedJsonStringify` and creates both logs owner-only
 ├── json-safe-stringify.ts     `createJsonSafeReplacer` (Error → plain object, bigint → string, cycles → `[Circular]`) + `safeJsonStringify`; separate from the writer because the prompt path serializes tool input too, and only the log path redacts
-├── log-redaction.ts           `isSensitiveLogKey` + `redactedJsonStringify` - key-name masking applied at the log-write boundary. Constraint: structural, never value-shape; see `docs/decisions/0010-permission-log-secret-exposure.md`
+├── log-redaction.ts           `isSensitiveLogKey` + `containsSensitiveLogValue` + `redactedJsonStringify` - central durable-log masking for sensitive keys and narrow secret-bearing grammar; see `docs/decisions/0010-permission-log-secret-exposure.md`
 ├── log-file-permissions.ts    Owner-only mode constants + best-effort `restrictExistingPathToOwner`; shared by the log writer, the logs-dir helper, and forwarding IO
 ├── status.ts                  Footer status bar integration
 ├── value-guards.ts            Runtime type guards (`toRecord`, `getNonEmptyString`)

@@ -13,6 +13,11 @@ function makeConfig(
   return {
     doublePressToConfirm: true,
     sessionLabel: "Yes, for this session",
+    allSessionsLabel: 'Always allow in all sessions — bash "git *"',
+    allSessionsConfirmation: {
+      title: "Persist global permission",
+      message: "Surface: bash\nPatterns: git *\nConfig: /agent/config.json",
+    },
     ...overrides,
   };
 }
@@ -116,6 +121,42 @@ describe("reducePrompt", () => {
     });
   });
 
+  it("requires a separate persistence confirmation after double-pressing a", () => {
+    const config = makeConfig();
+    const armed = reducePrompt(config, initialPromptState(config), {
+      type: "hotkey",
+      key: "a",
+    });
+    if (armed.kind !== "render") throw new Error("expected render");
+    const confirmation = reducePrompt(config, armed.state, {
+      type: "hotkey",
+      key: "a",
+    });
+    expect(confirmation.kind).toBe("render");
+    if (confirmation.kind !== "render") throw new Error("expected render");
+    expect(confirmation.state.step).toBe("persistence");
+    expect(
+      reducePrompt(config, confirmation.state, { type: "confirm" }),
+    ).toEqual({
+      kind: "decision",
+      decision: { approved: true, state: "approved_for_all_sessions" },
+    });
+  });
+
+  it("returns to the decision step when persistence confirmation is cancelled", () => {
+    const config = makeConfig({ doublePressToConfirm: false });
+    const opened = reducePrompt(config, initialPromptState(config), {
+      type: "hotkey",
+      key: "a",
+    });
+    if (opened.kind !== "render") throw new Error("expected render");
+    const outcome = reducePrompt(config, opened.state, { type: "cancel" });
+    expect(outcome.kind).toBe("render");
+    if (outcome.kind !== "render") throw new Error("expected render");
+    expect(outcome.state.step).toBe("decision");
+    expect(outcome.state.highlightedKey).toBe("a");
+  });
+
   describe("double-press to confirm (disabled)", () => {
     it("commits immediately on the first hotkey press", () => {
       const config = makeConfig({ doublePressToConfirm: false });
@@ -159,7 +200,7 @@ describe("reducePrompt", () => {
     it("wraps the highlight from the last option back to the first", () => {
       const config = makeConfig();
       let state = initialPromptState(config);
-      for (const _ of [0, 1, 2, 3]) {
+      for (const _ of [0, 1, 2, 3, 4]) {
         const outcome = reducePrompt(config, state, {
           type: "nav",
           direction: "up",
@@ -167,7 +208,7 @@ describe("reducePrompt", () => {
         if (outcome.kind !== "render") throw new Error("expected render");
         state = outcome.state;
       }
-      // up from y wraps to r, then walks r→n→s→y over four presses
+      // up from y wraps to r, then walks r→n→a→s→y over five presses
       expect(state.highlightedKey).toBe("y");
     });
 
@@ -178,13 +219,18 @@ describe("reducePrompt", () => {
         direction: "down",
       });
       if (down.kind !== "render") throw new Error("expected render");
-      // highlight is now s; move once more to n
+      // highlight is now s; move through a to n
       const down2 = reducePrompt(config, down.state, {
         type: "nav",
         direction: "down",
       });
       if (down2.kind !== "render") throw new Error("expected render");
-      const outcome = reducePrompt(config, down2.state, { type: "confirm" });
+      const down3 = reducePrompt(config, down2.state, {
+        type: "nav",
+        direction: "down",
+      });
+      if (down3.kind !== "render") throw new Error("expected render");
+      const outcome = reducePrompt(config, down3.state, { type: "confirm" });
       expect(outcome).toEqual({
         kind: "decision",
         decision: { approved: false, state: "denied" },

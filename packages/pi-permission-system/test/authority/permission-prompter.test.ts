@@ -87,6 +87,47 @@ describe("PermissionPrompter", () => {
       );
     });
 
+    it("logs explanation, global approval scope, target, and forwarded requester", async () => {
+      const logger = { review: vi.fn() };
+      const prompter = new PermissionPrompter(
+        makeDeps({
+          logger,
+          globalConfigPath:
+            "/agent/extensions/pi-permission-system/config.json",
+        }),
+      );
+      const authorizer = makeAuthorizer({
+        approved: true,
+        state: "approved_for_all_sessions",
+      });
+
+      await prompter.prompt(
+        authorizer,
+        makeDetails({
+          explanationSource: "deterministic+ai",
+          sessionApproval: { surface: "bash", patterns: ["git *"] },
+          forwarding: {
+            requesterAgentName: "Explore",
+            requesterSessionId: "child-1",
+          },
+        }),
+      );
+
+      expect(logger.review).toHaveBeenCalledWith(
+        "permission_request.approved",
+        expect.objectContaining({
+          resolution: "approved_for_all_sessions",
+          explanationSource: "deterministic+ai",
+          globalApprovalSurface: "bash",
+          globalApprovalPatterns: ["git *"],
+          persistenceTarget:
+            "/agent/extensions/pi-permission-system/config.json",
+          requesterAgentName: "Explore",
+          requesterSessionId: "child-1",
+        }),
+      );
+    });
+
     it("logs permission_request.denied when the authorizer denies", async () => {
       const logger = { review: vi.fn() };
       const prompter = new PermissionPrompter(makeDeps({ logger }));

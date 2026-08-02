@@ -103,12 +103,13 @@ export function deriveResolution(
   hasSession: boolean,
   confirmationUnavailable: boolean,
   autoApproved = false,
+  approvedForAllSessions = false,
 ): PermissionDecisionResolution {
   if (state === "allow") return autoApproved ? "auto_approved" : "policy_allow";
   if (state === "deny") return "policy_deny";
-  // state === "ask"
   if (action === "allow") {
     if (autoApproved) return "auto_approved";
+    if (approvedForAllSessions) return "user_approved_for_all_sessions";
     return hasSession ? "user_approved_for_session" : "user_approved";
   }
   return confirmationUnavailable ? "confirmation_unavailable" : "user_denied";
