@@ -69,6 +69,15 @@ export interface ConfigStoreDeps {
   logger: DebugReviewLogger;
 }
 
+export interface GlobalPermissionApproval {
+  surface: string;
+  patterns: readonly string[];
+}
+
+export type GlobalApprovalWriteResult =
+  | { ok: true; path: string }
+  | { ok: false; path: string; error: string };
+
 /**
  * Owns the mutable extension config and the operations that read/write it.
  *
@@ -85,6 +94,10 @@ export class ConfigStore implements SessionConfigStore, CommandConfigStore {
 
   constructor(private readonly deps: ConfigStoreDeps) {
     this.config = { ...DEFAULT_EXTENSION_CONFIG };
+  }
+
+  get globalConfigPath(): string {
+    return getGlobalConfigPath(this.deps.agentDir);
   }
 
   /** Return the current extension config. */
@@ -187,6 +200,95 @@ export class ConfigStore implements SessionConfigStore, CommandConfigStore {
       permissionReviewLog: normalized.permissionReviewLog,
       yoloMode: normalized.yoloMode,
     });
+  }
+
+  /** Persist exact ask-derived patterns as global allow rules in one atomic write. */
+  allowGlobally(approval: GlobalPermissionApproval): GlobalApprovalWriteResult {
+    const globalPath = this.globalConfigPath;
+    const patterns = [...new Set(approval.patterns)].filter(
+      (pattern) => pattern.trim().length > 0,
+    );
+    if (!approval.surface.trim() || patterns.length === 0) {
+      return {
+        ok: false,
+        path: globalPath,
+        error: "Global approval requires a surface and at least one pattern.",
+      };
+    }
+
+    const loaded = loadUnifiedConfig(globalPath);
+    const loadIssues = (loaded as { issues?: string[] }).issues ?? [];
+    if (loadIssues.length > 0) {
+      const error = `Refusing to overwrite invalid global config: ${loadIssues.join("; ")}`;
+      this.deps.logger.review("global_approval.persistence_failed", {
+        surface: approval.surface,
+        patternCount: patterns.length,
+        path: globalPath,
+        error,
+      });
+      return { ok: false, path: globalPath, error };
+    }
+    const existing = loaded.config;
+    const existingPermission = existing.permission ?? {};
+    const existingSurface: unknown = Object.hasOwn(
+      existingPermission,
+      approval.surface,
+    )
+      ? existingPermission[approval.surface]
+      : undefined;
+    let surfaceRules: Record<string, unknown> =
+      typeof existingSurface === "string"
+        ? { "*": existingSurface }
+        : existingSurface && typeof existingSurface === "object"
+          ? { ...(existingSurface as Record<string, unknown>) }
+          : {};
+
+    for (const pattern of patterns) {
+      surfaceRules = {
+        ...Object.fromEntries(
+          Object.entries(surfaceRules).filter(([key]) => key !== pattern),
+        ),
+        [pattern]: "allow",
+      };
+    }
+
+    const merged = {
+      ...existing,
+      permission: {
+        ...existingPermission,
+        [approval.surface]: surfaceRules,
+      },
+    };
+    const tmpPath = `${globalPath}.tmp`;
+    try {
+      mkdirSync(dirname(globalPath), { recursive: true });
+      writeFileSync(tmpPath, `${JSON.stringify(merged, null, 2)}\n`, {
+        encoding: "utf-8",
+        mode: 0o600,
+      });
+      renameSync(tmpPath, globalPath);
+    } catch (error) {
+      try {
+        if (existsSync(tmpPath)) unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failures.
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      this.deps.logger.review("global_approval.persistence_failed", {
+        surface: approval.surface,
+        patternCount: patterns.length,
+        path: globalPath,
+        error: message,
+      });
+      return { ok: false, path: globalPath, error: message };
+    }
+
+    this.deps.logger.review("global_approval.persisted", {
+      surface: approval.surface,
+      patterns,
+      path: globalPath,
+    });
+    return { ok: true, path: globalPath };
   }
 
   /**

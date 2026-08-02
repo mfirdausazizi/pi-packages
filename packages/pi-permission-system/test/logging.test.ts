@@ -107,7 +107,7 @@ describe("createPermissionSystemLogger", () => {
       });
     });
 
-    test("leaves a bash command string unredacted, as documented", () => {
+    test("redacts secret-bearing grammar inside a bash command string", () => {
       const logger = makeLogger();
 
       logger.review("permission_request.waiting", {
@@ -115,9 +115,12 @@ describe("createPermissionSystemLogger", () => {
         command: "deploy --token abc123",
       });
 
-      expect(readFileSync(reviewLogPath, "utf8")).toContain(
-        "deploy --token abc123",
-      );
+      const written = readFileSync(reviewLogPath, "utf8");
+      expect(written).not.toContain("abc123");
+      expect(JSON.parse(written.trim())).toMatchObject({
+        toolName: "bash",
+        command: "[redacted]",
+      });
     });
   });
 

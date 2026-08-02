@@ -3,11 +3,13 @@ import type {
   PermissionPromptDecision,
   RequestPermissionOptions,
 } from "#src/authority/permission-dialog";
+import { createDeniedPermissionDecision } from "#src/authority/permission-dialog";
 import type {
   PermissionPromptUi,
   PromptPreferences,
   requestPermissionDecision,
 } from "#src/authority/permission-prompt-component";
+import type { GlobalApprovalWriteResult } from "#src/config-store";
 import { buildForwardedScopeLabels } from "#src/pattern-suggest";
 import {
   emitUiPromptEvent,
@@ -29,6 +31,13 @@ export interface LocalUserAuthorizerDeps {
   getPromptPreferences: () => PromptPreferences;
   /** Injected for testability; production callers pass the real function. */
   requestPermissionDecision: typeof requestPermissionDecision;
+  /** Global config target shown before persistence. */
+  globalConfigPath?: string;
+  /** Trusted serving-process writer; child processes never receive this callback. */
+  persistGlobalApproval?: (approval: {
+    surface: string;
+    patterns: readonly string[];
+  }) => { ok: true; path: string } | { ok: false; path: string; error: string };
 }
 
 /**
@@ -44,12 +53,12 @@ export interface LocalUserAuthorizerDeps {
 export class LocalUserAuthorizer implements TerminalAuthorizer {
   constructor(private readonly deps: LocalUserAuthorizerDeps) {}
 
-  authorize(
+  async authorize(
     details: PromptPermissionDetails,
   ): Promise<PermissionPromptDecision> {
     const uiPrompt = buildUiPrompt(details);
     emitUiPromptEvent(this.deps.events, uiPrompt);
-    return this.deps.requestPermissionDecision(
+    const decision = await this.deps.requestPermissionDecision(
       {
         mode: this.deps.mode,
         ui: this.deps.ui,
@@ -60,8 +69,37 @@ export class LocalUserAuthorizer implements TerminalAuthorizer {
         ? "Permission Required (Subagent)"
         : "Permission Required",
       details.message,
-      buildRequestOptions(details),
+      buildRequestOptions(details, this.deps.globalConfigPath ?? "unavailable"),
     );
+    if (decision.state !== "approved_for_all_sessions") {
+      return decision;
+    }
+    if (!details.sessionApproval) {
+      return createDeniedPermissionDecision(
+        "Global approval was not persisted because no exact pattern was available.",
+      );
+    }
+    let persisted: GlobalApprovalWriteResult;
+    try {
+      persisted = this.deps.persistGlobalApproval?.(
+        details.sessionApproval,
+      ) ?? {
+        ok: false,
+        path: this.deps.globalConfigPath ?? "unavailable",
+        error: "Global approval persistence is unavailable.",
+      };
+    } catch (error) {
+      persisted = {
+        ok: false,
+        path: this.deps.globalConfigPath ?? "unavailable",
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+    return persisted.ok
+      ? decision
+      : createDeniedPermissionDecision(
+          `Global approval was not persisted at '${persisted.path}': ${persisted.error}`,
+        );
   }
 }
 
@@ -72,18 +110,40 @@ export class LocalUserAuthorizer implements TerminalAuthorizer {
  */
 function buildRequestOptions(
   details: PromptPermissionDetails,
+  globalConfigPath: string,
 ): RequestPermissionOptions | undefined {
-  const pattern = details.sessionApproval?.patterns[0];
-  if (details.forwarding && details.sessionApproval && pattern) {
-    return {
-      sessionScope: buildForwardedScopeLabels(
-        details.forwarding.requesterAgentName,
-        details.sessionApproval.surface,
-        pattern,
-      ),
-    };
+  const approval = details.sessionApproval;
+  const pattern = approval?.patterns[0];
+  const base =
+    details.forwarding && approval && pattern
+      ? {
+          sessionScope: buildForwardedScopeLabels(
+            details.forwarding.requesterAgentName,
+            approval.surface,
+            pattern,
+          ),
+        }
+      : details.sessionLabel
+        ? { sessionLabel: details.sessionLabel }
+        : {};
+  if (!approval || approval.patterns.length === 0) {
+    return Object.keys(base).length > 0 ? base : undefined;
   }
-  return details.sessionLabel
-    ? { sessionLabel: details.sessionLabel }
-    : undefined;
+  const patterns = approval.patterns.join(", ");
+  const requester = details.forwarding
+    ? `\nRequester: ${details.forwarding.requesterAgentName ?? "unknown"} (${details.forwarding.requesterSessionId ?? "unknown session"})`
+    : "";
+  return {
+    ...base,
+    allSessionsLabel: `Always allow in all sessions — ${approval.surface} "${patterns}"`,
+    allSessionsConfirmation: {
+      title: "Persist global permission",
+      message: [
+        `Surface: ${approval.surface}`,
+        `Patterns: ${patterns}`,
+        `Config: ${globalConfigPath}${requester}`,
+      ].join("\n"),
+      confirmLabel: "Confirm global approval",
+    },
+  };
 }

@@ -40,6 +40,7 @@ export class PermissionSession implements ToolCallGateInputs {
   private skillEntries: SkillPromptEntry[] = [];
   private knownAgentName: string | null = null;
   private pathNormalizer: PathNormalizer;
+  private policyCwd: string | undefined;
 
   constructor(
     private readonly paths: ExtensionPaths,
@@ -104,9 +105,8 @@ export class PermissionSession implements ToolCallGateInputs {
    * entries, and activates the new context.
    */
   resetForNewSession(ctx: ExtensionContext, projectTrusted: boolean): void {
-    this.permissionManager.configureForCwd(
-      projectTrusted ? ctx.cwd : undefined,
-    );
+    this.policyCwd = projectTrusted ? ctx.cwd : undefined;
+    this.permissionManager.configureForCwd(this.policyCwd);
     this.skillEntries = [];
     this.activate(ctx);
   }
@@ -130,10 +130,14 @@ export class PermissionSession implements ToolCallGateInputs {
    * later reload re-includes the project scope (#644).
    */
   reload(projectTrusted: boolean): void {
-    this.permissionManager.configureForCwd(
-      projectTrusted ? this.context?.cwd : undefined,
-    );
+    this.policyCwd = projectTrusted ? this.context?.cwd : undefined;
+    this.permissionManager.configureForCwd(this.policyCwd);
     this.skillEntries = [];
+  }
+
+  /** Clear policy caches after a trusted global approval write. */
+  reloadActivePolicy(): void {
+    this.permissionManager.configureForCwd(this.policyCwd);
   }
 
   // ── Skill entries ──────────────────────────────────────────────────────

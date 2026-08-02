@@ -6,6 +6,10 @@ import {
   formatUnavailableReason,
   formatUserDeniedReason,
 } from "#src/denial-messages";
+import {
+  buildPermissionFacts,
+  formatPermissionExplanation,
+} from "#src/permission-explanation";
 import { applyPermissionGate } from "#src/permission-gate";
 import type { ScopedPermissionResolver } from "#src/permission-resolver";
 import type { SessionApprovalRecorder } from "#src/session-approval-recorder";
@@ -130,29 +134,40 @@ export class GateRunner {
     // 3. Apply the deny/ask/allow gate — always escalate on ask; the selected
     // Authorizer answers (the DenyingAuthorizer by denying with a marker).
 
-    // Construct messages from the centralized formatter.
+    // Construct deterministic facts synchronously. Hard denies never wait on AI.
+    const facts = buildPermissionFacts(descriptor, check);
     const messages = {
-      denyReason: formatDenyReason(descriptor.denialContext),
-      unavailableReason: formatUnavailableReason(descriptor.denialContext),
+      denyReason: `${formatDenyReason(descriptor.denialContext)}\n${facts.body}`,
+      unavailableReason: `${formatUnavailableReason(descriptor.denialContext)}\n${facts.body}`,
       userDeniedReason: (decision: PermissionPromptDecision) =>
-        formatUserDeniedReason(descriptor.denialContext, decision.denialReason),
+        `${formatUserDeniedReason(descriptor.denialContext, decision.denialReason)}\n${facts.body}`,
     };
 
     let autoApproved = false;
     let confirmationUnavailable = false;
+    let approvedForAllSessions = false;
     const gateResult = await applyPermissionGate({
       state: check.state,
       sessionApproval: descriptor.sessionApproval?.toGateApproval(),
       promptForApproval: async () => {
+        const explanation = await formatPermissionExplanation(
+          descriptor,
+          check,
+        );
         const decision = await this.prompter.escalate({
           requestId: toolCallId,
           ...descriptor.promptDetails,
+          message: `${explanation}\n\nRequest details:\n${descriptor.promptDetails.message}`,
+          explanationSource: explanation.includes("\nHint: ")
+            ? "deterministic+ai"
+            : "deterministic",
           ...(descriptor.sessionApproval
             ? { sessionApproval: descriptor.sessionApproval.toForwardedData() }
             : {}),
         });
         autoApproved = decision.autoApproved === true;
         confirmationUnavailable = decision.confirmationUnavailable === true;
+        approvedForAllSessions = decision.state === "approved_for_all_sessions";
         return decision;
       },
       writeLog: (event, details) =>
@@ -178,6 +193,7 @@ export class GateRunner {
           hasSessionApproval,
           confirmationUnavailable,
           autoApproved,
+          approvedForAllSessions,
         ),
       ),
     );

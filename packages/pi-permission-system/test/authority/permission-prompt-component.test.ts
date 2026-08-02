@@ -168,6 +168,21 @@ describe("presentInlinePermissionPrompt", () => {
         state: "denied",
       });
     });
+
+    it("requires a, a, then enter before approving all sessions", async () => {
+      const options: RequestPermissionOptions = {
+        allSessionsLabel: 'Always allow in all sessions — bash "git *"',
+        allSessionsConfirmation: {
+          title: "Persist global permission",
+          message: "Surface: bash\nPatterns: git *\nConfig: /agent/config.json",
+          confirmLabel: "Confirm global approval",
+        },
+      };
+      expect(await runPrompt(true, ["a", "a", ENTER], options)).toEqual({
+        approved: true,
+        state: "approved_for_all_sessions",
+      });
+    });
   });
 
   describe("double-press to confirm (disabled)", () => {

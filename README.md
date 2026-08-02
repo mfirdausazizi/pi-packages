@@ -3,6 +3,13 @@
 A monorepo of [Pi](https://github.com/badlogic/pi-mono) extension packages, published to npm under `@gotgenes/`.
 Some packages (like pi-permission-system) are designed for broad use; others scratch a personal itch and are shared in case they help others.
 
+## Local Pinned Fork
+
+This checkout is the authoritative local fork loaded by Pi from `/Users/firdausazizi/GithubProjects/pi-packages/packages/pi-permission-system`.
+The safety-controls branch is pinned to upstream tag `pi-permission-system-v24.0.0` at commit `776ebcc764ca6c720b1f7eb430007de06f145b5f` before local changes.
+The upstream repository is configured as the `upstream` remote.
+To update, fetch reviewed upstream tags, rebase the local branch onto the selected commit, then rerun the package test, type, public-type, and lint gates before changing Pi's package path.
+
 ## Packages
 
 | Package                                                                      | Description                                                    | Downloads/month                                                                                                                                |

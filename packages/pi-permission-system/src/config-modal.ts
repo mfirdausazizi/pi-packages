@@ -271,4 +271,21 @@ export function registerPermissionSystemCommand(
       await openSettingsModal(ctx, controller);
     },
   });
+
+  const { registerShortcut } = pi as Partial<
+    Pick<ExtensionAPI, "registerShortcut">
+  >;
+  registerShortcut?.call(pi, "ctrl+l", {
+    description: "Toggle permission mode between Ask and YOLO",
+    handler: (ctx) => {
+      const current = controller.config.current();
+      const yoloMode = !current.yoloMode;
+      controller.config.save(
+        { ...current, yoloMode },
+        ctx as ExtensionCommandContext,
+      );
+      if (controller.config.current().yoloMode !== yoloMode) return;
+      ctx.ui.notify(`Permission mode: ${yoloMode ? "YOLO" : "Ask"}`);
+    },
+  });
 }

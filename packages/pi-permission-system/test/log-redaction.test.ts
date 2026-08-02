@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  containsSensitiveLogValue,
   isSensitiveLogKey,
   REDACTED_PLACEHOLDER,
   redactedJsonStringify,
@@ -14,6 +15,8 @@ describe("isSensitiveLogKey", () => {
     "api-key",
     "x-api-key",
     "ANTHROPIC_API_KEY",
+    "accessKey",
+    "access_key",
     "secret",
     "clientSecret",
     "token",
@@ -44,6 +47,24 @@ describe("isSensitiveLogKey", () => {
     "",
   ])("treats %s as not sensitive", (key) => {
     expect(isSensitiveLogKey(key)).toBe(false);
+  });
+});
+
+describe("containsSensitiveLogValue", () => {
+  test.each([
+    "curl -H 'Authorization: Bearer test-credential' https://example.test",
+    "deploy --token test-credential",
+    "PASSWORD=test-credential deploy",
+    "https://user:test-credential@example.test/path",
+    "-----BEGIN PRIVATE KEY-----",
+  ])("detects secret-bearing grammar in %s", (value) => {
+    expect(containsSensitiveLogValue(value)).toBe(true);
+  });
+
+  test("does not redact benign uses of sensitive words", () => {
+    expect(containsSensitiveLogValue("implement a token bucket limiter")).toBe(
+      false,
+    );
   });
 });
 
@@ -90,6 +111,17 @@ describe("redactedJsonStringify", () => {
 
     expect(redactedJsonStringify(details)).toBe(
       '{"toolName":"bash","command":"echo hello","matchedPattern":"echo *"}',
+    );
+  });
+
+  test("masks a whole string field when it contains secret-bearing grammar", () => {
+    expect(
+      redactedJsonStringify({
+        command: "deploy --token test-credential",
+        reason: "approved by operator",
+      }),
+    ).toBe(
+      `{"command":"${REDACTED_PLACEHOLDER}","reason":"approved by operator"}`,
     );
   });
 

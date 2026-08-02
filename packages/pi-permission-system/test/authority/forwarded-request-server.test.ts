@@ -478,6 +478,43 @@ describe("processInbox — grant-scope selection", () => {
     });
   });
 
+  test("translates an all-sessions grant to a legacy plain approve on the child wire", async () => {
+    temp = createForwardingTempDir("parent-session");
+    temp.writeRequest({
+      id: "req-global",
+      source: "tool_call",
+      surface: "bash",
+      value: "git push",
+      accessIntent: makeForwardedAccessIntent({ matchValues: ["git push"] }),
+      sessionApproval: { surface: "bash", patterns: ["git *"] },
+    });
+
+    const recordSessionApproval = vi.fn();
+    const server = new ForwardedRequestServer(
+      makeServerDeps({
+        forwardingDir: temp.forwardingDir,
+        policy: { resolve: vi.fn(() => makeCheckResult({ state: "ask" })) },
+        escalator: {
+          escalate: vi.fn().mockResolvedValue({
+            approved: true,
+            state: "approved_for_all_sessions",
+          }),
+        },
+        recorder: { recordSessionApproval },
+      }),
+    );
+
+    await server.processInbox(
+      makeForwarderContext({ hasUI: true, sessionId: "parent-session" }),
+    );
+
+    expect(recordSessionApproval).not.toHaveBeenCalled();
+    expect(readResponse(temp, "req-global")).toMatchObject({
+      approved: true,
+      state: "approved",
+    });
+  });
+
   test("offers the request's sessionApproval to the escalated dialog details", async () => {
     temp = createForwardingTempDir("parent-session");
     temp.writeRequest({

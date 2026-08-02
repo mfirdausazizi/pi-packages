@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DenialContext } from "#src/denial-messages";
 import { EXTENSION_TAG } from "#src/denial-messages";
@@ -11,6 +11,11 @@ import {
 } from "#test/helpers/gate-fixtures";
 import { makeCheckResult } from "#test/helpers/handler-fixtures";
 
+const SECURITY_HINT_SERVICE_KEY = Symbol.for("pi-security-hints:service");
+
+afterEach(() => {
+  Reflect.deleteProperty(globalThis, SECURITY_HINT_SERVICE_KEY);
+});
 // ── GateRunner — descriptor path ───────────────────────────────────────────
 
 describe("GateRunner — descriptor path", () => {
@@ -44,6 +49,31 @@ describe("GateRunner — descriptor path", () => {
       "permission_request.blocked",
       expect.objectContaining({ resolution: "policy_denied" }),
     );
+  });
+
+  it("hard denies include deterministic facts without waiting for AI", async () => {
+    const generate = vi.fn().mockResolvedValue("unused");
+    (globalThis as Record<PropertyKey, unknown>)[SECURITY_HINT_SERVICE_KEY] = {
+      generate,
+    };
+    const { runner } = makeGateRunner({
+      resolveResult: makeCheckResult({
+        state: "deny",
+        origin: "project",
+        matchedPattern: "*",
+      }),
+    });
+
+    const result = await runner.run(makeDescriptor(), null, "tc-1");
+
+    expect(result.action).toBe("block");
+    if (result.action === "block") {
+      expect(result.reason).toContain("What:");
+      expect(result.reason).toContain("Why:");
+      expect(result.reason).toContain("Scope:");
+      expect(result.reason).not.toContain("Hint:");
+    }
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it("returns allow and emits session_approved on session hit", async () => {
@@ -119,6 +149,32 @@ describe("GateRunner — descriptor path", () => {
     );
   });
 
+  it("adds deterministic facts and an optional AI hint to ask prompts", async () => {
+    (globalThis as Record<PropertyKey, unknown>)[SECURITY_HINT_SERVICE_KEY] = {
+      generate: vi
+        .fn()
+        .mockResolvedValue("This operation may affect a release."),
+    };
+    const { runner, deps } = makeGateRunner({
+      resolveResult: makeCheckResult({
+        state: "ask",
+        origin: "global",
+        matchedPattern: "*",
+      }),
+    });
+
+    await runner.run(makeDescriptor(), null, "tc-1");
+
+    expect(deps.escalate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining(
+          "Hint: This operation may affect a release.",
+        ),
+        explanationSource: "deterministic+ai",
+      }),
+    );
+  });
+
   it("returns allow, emits user_approved_for_session, and records session rule on approved_for_session", async () => {
     const { runner, deps } = makeGateRunner({
       resolveResult: makeCheckResult({ state: "ask", matchedPattern: "*" }),
@@ -139,6 +195,29 @@ describe("GateRunner — descriptor path", () => {
     expect(deps.recordSessionApproval).toHaveBeenCalledWith(
       SessionApproval.single("read", "*"),
     );
+  });
+
+  it("returns allow, emits user_approved_for_all_sessions, and records no session rule", async () => {
+    const { runner, deps } = makeGateRunner({
+      resolveResult: makeCheckResult({ state: "ask", matchedPattern: "*" }),
+      escalate: vi.fn().mockResolvedValue({
+        approved: true,
+        state: "approved_for_all_sessions",
+      }),
+    });
+    const descriptor = makeDescriptor({
+      sessionApproval: SessionApproval.single("read", "*"),
+    });
+
+    const result = await runner.run(descriptor, null, "tc-1");
+
+    expect(result).toEqual({ action: "allow" });
+    expect(deps.reporter.emitDecision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resolution: "user_approved_for_all_sessions",
+      }),
+    );
+    expect(deps.recordSessionApproval).not.toHaveBeenCalled();
   });
 
   it("calls recordSessionApproval once with the full SessionApproval when sessionApproval has multiple patterns", async () => {

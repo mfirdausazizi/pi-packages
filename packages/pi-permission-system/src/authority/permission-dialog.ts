@@ -2,6 +2,7 @@ export type PermissionDecisionState =
   | "approved"
   | "approved_for_session"
   | "approved_for_serving_session"
+  | "approved_for_all_sessions"
   | "denied"
   | "denied_with_reason";
 
@@ -69,6 +70,7 @@ export function isPermissionDecisionState(
     value === "approved" ||
     value === "approved_for_session" ||
     value === "approved_for_serving_session" ||
+    value === "approved_for_all_sessions" ||
     value === "denied" ||
     value === "denied_with_reason"
   );
@@ -86,6 +88,13 @@ export interface RequestPermissionOptions {
     subagentLabel: string;
     servingSessionLabel: string;
   };
+  /** Label and explicit confirmation shown before a global rule is persisted. */
+  allSessionsLabel?: string;
+  allSessionsConfirmation?: {
+    title: string;
+    message: string;
+    confirmLabel: string;
+  };
 }
 
 export async function requestPermissionDecisionFromUi(
@@ -95,16 +104,16 @@ export async function requestPermissionDecisionFromUi(
   options?: RequestPermissionOptions,
 ): Promise<PermissionPromptDecision> {
   const sessionOption = options?.sessionLabel ?? APPROVE_FOR_SESSION_OPTION;
+  const allSessionsOption = options?.allSessionsLabel;
   const decisionOptions = [
     APPROVE_OPTION,
     sessionOption,
+    ...(allSessionsOption ? [allSessionsOption] : []),
     DENY_OPTION,
     DENY_WITH_REASON_OPTION,
-  ] as const;
+  ];
 
-  const selected = await ui.select(`${title}\n${message}`, [
-    ...decisionOptions,
-  ]);
+  const selected = await ui.select(`${title}\n${message}`, decisionOptions);
 
   if (selected === APPROVE_OPTION) {
     return {
@@ -133,6 +142,20 @@ export async function requestPermissionDecisionFromUi(
       approved: true,
       state: "approved_for_session",
     };
+  }
+
+  if (allSessionsOption && selected === allSessionsOption) {
+    const confirmation = options.allSessionsConfirmation;
+    if (!confirmation) {
+      return createDeniedPermissionDecision();
+    }
+    const confirmed = await ui.select(
+      `${confirmation.title}\n${confirmation.message}`,
+      [confirmation.confirmLabel, DENY_OPTION],
+    );
+    return confirmed === confirmation.confirmLabel
+      ? { approved: true, state: "approved_for_all_sessions" }
+      : createDeniedPermissionDecision();
   }
 
   if (selected === DENY_WITH_REASON_OPTION) {

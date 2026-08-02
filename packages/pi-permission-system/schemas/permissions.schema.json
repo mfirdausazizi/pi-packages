@@ -27,7 +27,7 @@
     },
     "doublePressToConfirm": {
       "description": "Require a confirming second press of a decision hotkey in the inline permission dialog. Applies to TUI sessions only.",
-      "markdownDescription": "Require a confirming second press of a decision hotkey (`y`/`s`/`n`/`r`) in the inline permission dialog before it commits — the first press arms the action and shows a `Press y again to approve.` hint.\n\nApplies to interactive **TUI** sessions only; the non-TUI (RPC/frontend) prompt keeps its single-select flow. Set to `false` to commit decisions on the first hotkey press.",
+      "markdownDescription": "Require a confirming second press of a decision hotkey (`y`/`s`/`a`/`n`/`r`) in the inline permission dialog before it commits — the first press arms the action and shows a `Press y again to approve.` hint.\n\nApplies to interactive **TUI** sessions only; the non-TUI (RPC/frontend) prompt keeps its single-select flow. The all-sessions `a` choice always has a separate persistence confirmation. Set to `false` to commit the first decision-key press immediately.",
       "default": true,
       "type": "boolean"
     },
