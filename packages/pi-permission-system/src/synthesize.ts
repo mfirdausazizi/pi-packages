@@ -35,13 +35,13 @@ const MCP_BASELINE_TARGETS: readonly string[] = [
   "mcp_list",
   "mcp_search",
   "mcp_describe",
-  "mcp_connect",
+  "mcp_instructions",
 ];
 
 /**
  * Conditionally synthesize MCP baseline auto-allow rules.
  *
- * Emits allow rules for the 5 MCP metadata targets only when `configRules`
+ * Emits allow rules for the 5 read-only MCP metadata targets only when `configRules`
  * contains at least one `surface: "mcp", action: "allow"` rule. This replicates
  * the `hasAnyMcpAllowRule` heuristic as actual rules.
  *

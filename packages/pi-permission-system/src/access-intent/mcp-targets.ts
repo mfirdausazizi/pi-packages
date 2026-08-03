@@ -38,7 +38,11 @@ export function parseQualifiedMcpToolName(
   }
 
   const colonIndex = trimmed.indexOf(":");
-  if (colonIndex <= 0 || colonIndex >= trimmed.length - 1) {
+  if (
+    colonIndex <= 0 ||
+    colonIndex >= trimmed.length - 1 ||
+    trimmed.slice(colonIndex + 1).includes(":")
+  ) {
     return null;
   }
 
@@ -120,20 +124,56 @@ export function createMcpPermissionTargets(
   const connect = getNonEmptyString(record.connect);
   const describe = getNonEmptyString(record.describe);
   const search = getNonEmptyString(record.search);
+  const instructions = getNonEmptyString(record.instructions);
+  const action = getNonEmptyString(record.action);
 
   const targets = new McpTargetList();
+  const modeCount = [
+    tool,
+    connect,
+    describe,
+    search,
+    instructions,
+    action,
+  ].filter(Boolean).length;
+  const finish = () => {
+    if (modeCount > 1) targets.add("mcp_ambiguous");
+    return targets.toArray();
+  };
+  const addActionTargets = () => {
+    if (!action) return;
+    const target =
+      action === "ui-messages"
+        ? "mcp_ui_messages"
+        : action === "auth-start"
+          ? "mcp_auth_start"
+          : action === "auth-complete"
+            ? "mcp_auth_complete"
+            : "mcp_unknown_action";
+    if (server) targets.add(`${target}_${server}`);
+    targets.add(target);
+  };
+  const addInstructionTargets = () => {
+    if (!instructions) return;
+    targets.add(`mcp_instructions_${instructions}`);
+    targets.add("mcp_instructions");
+  };
 
   if (tool) {
     pushMcpToolPermissionTargets(tool, server, configuredServerNames, targets);
     targets.add("mcp_call");
-    return targets.toArray();
+    addActionTargets();
+    addInstructionTargets();
+    return finish();
   }
 
   if (connect) {
     targets.add(`mcp_connect_${connect}`);
     targets.add(connect);
     targets.add("mcp_connect");
-    return targets.toArray();
+    addActionTargets();
+    addInstructionTargets();
+    return finish();
   }
 
   if (describe) {
@@ -144,7 +184,9 @@ export function createMcpPermissionTargets(
       targets,
     );
     targets.add("mcp_describe");
-    return targets.toArray();
+    addActionTargets();
+    addInstructionTargets();
+    return finish();
   }
 
   if (search) {
@@ -155,16 +197,28 @@ export function createMcpPermissionTargets(
 
     targets.add(search);
     targets.add("mcp_search");
-    return targets.toArray();
+    addActionTargets();
+    addInstructionTargets();
+    return finish();
+  }
+
+  if (action) {
+    addActionTargets();
+    return finish();
+  }
+
+  if (instructions) {
+    addInstructionTargets();
+    return finish();
   }
 
   if (server) {
     targets.add(`mcp_server_${server}`);
     targets.add(server);
     targets.add("mcp_list");
-    return targets.toArray();
+    return finish();
   }
 
   targets.add("mcp_status");
-  return targets.toArray();
+  return finish();
 }

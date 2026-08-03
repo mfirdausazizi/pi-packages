@@ -403,10 +403,12 @@ MCP permissions match against derived targets from tool input:
 
 | Target type       | Examples                                                              |
 | ----------------- | --------------------------------------------------------------------- |
-| Baseline ops      | `mcp_status`, `mcp_list`, `mcp_search`, `mcp_describe`, `mcp_connect` |
+| Baseline ops      | `mcp_status`, `mcp_list`, `mcp_search`, `mcp_describe`, `mcp_instructions` |
 | Server name       | `myServer`                                                            |
 | Server/tool combo | `myServer:search`, `myServer_search`                                  |
 | Generic           | `mcp_call`                                                            |
+| Sensitive proxy ops | `mcp_connect`, `mcp_ui_messages`, `mcp_auth_start`, `mcp_auth_complete` (not baselined) |
+| Invalid proxy input | `mcp_unknown_action`, `mcp_ambiguous` (denied unless explicitly overridden by exact target) |
 
 ```jsonc
 {

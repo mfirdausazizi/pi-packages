@@ -124,7 +124,9 @@ Index position determines priority (higher index wins):
   │    { surface: "mcp", pattern: "mcp_list",     action: "allow" } │
   │    { surface: "mcp", pattern: "mcp_search",   action: "allow" } │
   │    { surface: "mcp", pattern: "mcp_describe", action: "allow" } │
-  │    { surface: "mcp", pattern: "mcp_connect",  action: "allow" } │
+  │    { surface: "mcp", pattern: "mcp_instructions", action: "allow" } │
+  │    Unknown or ambiguous MCP proxy modes are hard-denied unless an   │
+  │    exact config/session target explicitly overrides the denial.     │
   │                                                                 │
   │  Index B+1..C: Config rules (global → project → agent,         │
   │                   layer: "config", origin: "global"|"project"   │

@@ -432,6 +432,70 @@ describe("checkPermission — source derivation and matchedPattern", () => {
         cleanup();
       }
     });
+
+    it("fails closed for unknown and ambiguous MCP modes despite wildcard allow", () => {
+      const { manager, cleanup } = createManagerWithConfig(
+        { "*": "allow", mcp: { "*": "allow" } },
+        ["exa"],
+      );
+      try {
+        expect(
+          checkTool(manager, "mcp", { action: "future-action" }).state,
+        ).toBe("deny");
+        expect(
+          checkTool(manager, "mcp", {
+            tool: "exa:search",
+            action: "auth-start",
+          }).state,
+        ).toBe("deny");
+      } finally {
+        cleanup();
+      }
+    });
+
+    it("allows an explicit exact override for an unknown MCP action", () => {
+      const { manager, cleanup } = createManagerWithConfig(
+        { "*": "ask", mcp: { mcp_unknown_action: "allow" } },
+        [],
+      );
+      try {
+        expect(
+          checkTool(manager, "mcp", { action: "future-action" }).state,
+        ).toBe("allow");
+      } finally {
+        cleanup();
+      }
+    });
+
+    it("keeps ambiguity denied even when unknown actions are explicitly allowed", () => {
+      const { manager, cleanup } = createManagerWithConfig(
+        {
+          "*": "ask",
+          mcp: {
+            mcp_unknown_action: "allow",
+            mcp_unknown_action_exa: "allow",
+          },
+        },
+        ["exa"],
+      );
+      try {
+        expect(
+          checkTool(manager, "mcp", {
+            server: "exa",
+            action: "future-action",
+          }).state,
+        ).toBe("allow");
+        expect(
+          checkTool(manager, "mcp", {
+            server: "exa",
+            tool: "search",
+            action: "future-action",
+          }).state,
+        ).toBe("deny");
+      } finally {
+        cleanup();
+      }
+    });
   });
 
   describe("tool surfaces", () => {

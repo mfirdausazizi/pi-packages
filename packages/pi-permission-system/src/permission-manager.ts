@@ -346,9 +346,46 @@ function buildCheckResult(
   fullRules: Ruleset,
   flavor: PathFlavor,
 ): PermissionCheckResult {
-  const { rule, value } = PATH_SURFACES.has(surface)
-    ? evaluateAnyValue(surface, values, fullRules, flavor)
-    : evaluateFirst(surface, values, fullRules, flavor);
+  const hardMcpTargets =
+    surface !== "mcp"
+      ? []
+      : values.includes("mcp_ambiguous")
+        ? ["mcp_ambiguous"]
+        : values.filter(
+            (value) =>
+              value === "mcp_unknown_action" ||
+              value.startsWith("mcp_unknown_action_"),
+          );
+  const hardMcpTarget = hardMcpTargets[0];
+  const exactHardOverride = hardMcpTargets
+    .map((target) =>
+      [...fullRules]
+        .reverse()
+        .find(
+          (candidate) =>
+            candidate.surface === "mcp" &&
+            candidate.pattern === target &&
+            (candidate.layer === "config" || candidate.layer === "session"),
+        ),
+    )
+    .find((candidate) => candidate !== undefined);
+  const { rule, value } = hardMcpTarget
+    ? {
+        rule:
+          exactHardOverride ??
+          ({
+            surface: "mcp",
+            pattern: hardMcpTarget,
+            action: "deny",
+            reason: "Unknown or ambiguous MCP operation",
+            layer: "baseline",
+            origin: "baseline",
+          } satisfies Rule),
+        value: hardMcpTarget,
+      }
+    : PATH_SURFACES.has(surface)
+      ? evaluateAnyValue(surface, values, fullRules, flavor)
+      : evaluateFirst(surface, values, fullRules, flavor);
 
   // For MCP, replace the normalizer's fallback target with the actual
   // matched candidate value so PermissionCheckResult.target is accurate.

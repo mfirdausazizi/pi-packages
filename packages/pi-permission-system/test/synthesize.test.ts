@@ -135,7 +135,7 @@ describe("synthesizeBaseline", () => {
     }
   });
 
-  test("baseline rules cover the 5 MCP metadata targets", () => {
+  test("baseline rules cover read-only MCP metadata targets", () => {
     const configRules = [
       {
         surface: "mcp",
@@ -151,7 +151,8 @@ describe("synthesizeBaseline", () => {
     expect(patterns).toContain("mcp_list");
     expect(patterns).toContain("mcp_search");
     expect(patterns).toContain("mcp_describe");
-    expect(patterns).toContain("mcp_connect");
+    expect(patterns).toContain("mcp_instructions");
+    expect(patterns).not.toContain("mcp_connect");
   });
 
   test("baseline is NOT synthesized when allow rule is on a non-mcp surface", () => {

@@ -47,6 +47,10 @@ describe("parseQualifiedMcpToolName", () => {
   it("returns null when tool part is empty after trimming", () => {
     expect(parseQualifiedMcpToolName("exa: ")).toBeNull();
   });
+
+  it("returns null for names with multiple colons", () => {
+    expect(parseQualifiedMcpToolName("exa:search:extra")).toBeNull();
+  });
 });
 
 describe("createMcpPermissionTargets", () => {
@@ -148,6 +152,65 @@ describe("createMcpPermissionTargets", () => {
     });
   });
 
+  describe("instructions and proxy actions", () => {
+    it("classifies server instructions separately from status", () => {
+      const targets = createMcpPermissionTargets(
+        { instructions: "context7" },
+        [],
+      );
+      expect(targets).toContain("mcp_instructions_context7");
+      expect(targets).not.toContain("context7");
+      expect(targets).toContain("mcp_instructions");
+      expect(targets).not.toContain("mcp_status");
+    });
+
+    it.each([
+      ["ui-messages", "mcp_ui_messages"],
+      ["auth-start", "mcp_auth_start"],
+      ["auth-complete", "mcp_auth_complete"],
+    ])("classifies %s explicitly", (action, target) => {
+      const targets = createMcpPermissionTargets(
+        { action, server: "linear" },
+        [],
+      );
+      expect(targets).toContain(`${target}_linear`);
+      expect(targets).toContain(target);
+      expect(targets).not.toContain("linear");
+      expect(targets).not.toContain("mcp_status");
+    });
+
+    it("fails closed for unknown action-only inputs", () => {
+      const targets = createMcpPermissionTargets(
+        { action: "future-action" },
+        [],
+      );
+      expect(targets).toContain("mcp_unknown_action");
+      expect(targets).not.toContain("mcp_status");
+    });
+
+    it("preserves primary tool and connect targets when extra modes are present", () => {
+      const toolTargets = createMcpPermissionTargets(
+        {
+          tool: "dangerous",
+          server: "exa",
+          action: "future-action",
+          instructions: "exa",
+        },
+        ["exa"],
+      );
+      expect(toolTargets[0]).toBe("exa_dangerous");
+      expect(toolTargets).toContain("mcp_ambiguous");
+      expect(toolTargets).toContain("mcp_unknown_action_exa");
+      expect(toolTargets).toContain("mcp_instructions_exa");
+
+      const connectTargets = createMcpPermissionTargets(
+        { connect: "exa", action: "auth-start" },
+        ["exa"],
+      );
+      expect(connectTargets[0]).toBe("mcp_connect_exa");
+      expect(connectTargets).toContain("mcp_auth_start");
+    });
+  });
   describe("status (no meaningful input)", () => {
     it("produces mcp_status for empty input", () => {
       const targets = createMcpPermissionTargets({}, []);
